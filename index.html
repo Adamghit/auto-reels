@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AUTO REELS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#F5F5F0;color:#172B26}
+header{background:#064E3B;color:#fff;padding:14px 16px}header b{font-size:20px}header small{display:block;color:#D1FAE5;font-size:12px}
+main{max-width:640px;margin:auto;padding:14px}
+.card{background:#fff;border-radius:18px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0001}
+h3{margin:0 0 8px;font-size:15px}label{font-size:12px;font-weight:700;display:block;margin:10px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip,.btn{border:0;border-radius:12px;padding:10px 12px;font-weight:700;font-size:13px;background:#F5F5F0;color:#172B26}
+.chip.on{background:#064E3B;color:#10B981}
+.btn{background:#10B981;color:#064E3B;width:100%;font-size:14px;padding:13px}.btn.dark{background:#064E3B;color:#fff}.btn.sm{width:auto;padding:9px 12px;font-size:12px}
+input[type=text],textarea{width:100%;padding:11px;border-radius:12px;border:1px solid #0001;background:#F5F5F0;font-size:14px}
+video{width:100%;border-radius:12px;background:#000;max-height:260px;margin-top:10px}
+.msg{font-size:12px;margin-top:8px;color:#b45309}.ok{color:#047857}
+.bar{height:8px;background:#F5F5F0;border-radius:9px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;width:0;background:#10B981}
+.row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header><b>AUTO REELS</b><small>Potong video panjang jadi Reels</small></header>
+<main>
+<div class="card">
+  <h3>1. Masukkan Video</h3>
+  <button class="btn dark" id="pick">📁 Pilih Video dari HP</button>
+  <input type="file" id="file" accept="video/*" class="hide">
+  <label>atau paste link video (.mp4 langsung / TikTok / YouTube)</label>
+  <input type="text" id="url" placeholder="https://...">
+  <div class="row"><button class="btn sm dark" id="loadUrl">Ambil dari Link</button></div>
+  <div class="msg" id="msg"></div>
+  <video id="pv" controls playsinline class="hide"></video>
+  <div class="msg ok" id="info"></div>
+</div>
+
+<div class="card hide" id="settings">
+  <h3>2. Pengaturan</h3>
+  <label>Aspek rasio</label>
+  <div class="chips" data-k="ratio"><button class="chip on" data-v="9:16">9:16</button><button class="chip" data-v="1:1">1:1</button><button class="chip" data-v="4:5">4:5</button><button class="chip" data-v="16:9">16:9</button></div>
+  <label>Durasi tiap Reels (detik)</label>
+  <div class="chips" data-k="dur"><button class="chip" data-v="10">10</button><button class="chip" data-v="15">15</button><button class="chip" data-v="20">20</button><button class="chip on" data-v="30">30</button><button class="chip" data-v="45">45</button><button class="chip" data-v="60">60</button></div>
+  <label>Subtitle</label>
+  <div class="chips" data-k="sub"><button class="chip on" data-v="1">ON</button><button class="chip" data-v="0">OFF</button></div>
+  <label>Fokus wajah otomatis</label>
+  <div class="chips" data-k="face"><button class="chip on" data-v="1">ON</button><button class="chip" data-v="0">OFF</button></div>
+  <label>Gaya video (opsional)</label>
+  <div class="chips" data-k="style"><button class="chip on" data-v="none">Normal</button><button class="chip" data-v="cinematic">Cinematic</button><button class="chip" data-v="cerah">Cerah</button><button class="chip" data-v="hangat">Hangat</button><button class="chip" data-v="dingin">Dingin</button><button class="chip" data-v="bw">Hitam Putih</button><button class="chip" data-v="viral">Viral</button></div>
+  <div style="height:14px"></div>
+  <button class="btn" id="make">✂️ Buat Potongan Reels</button>
+</div>
+
+<div id="clips"></div>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const S={ratio:'9:16',dur:30,sub:1,face:1,style:'none'};
+const FILTERS={none:'none',cinematic:'contrast(1.15) saturate(1.1) brightness(.95)',cerah:'brightness(1.1) saturate(1.2)',hangat:'sepia(.25) saturate(1.1)',dingin:'hue-rotate(10deg) saturate(.9) brightness(1.03)',bw:'grayscale(1) contrast(1.1)',viral:'contrast(1.2) saturate(1.3)'};
+let src='',D=0,clips=[],busy=false;
+const pv=$('#pv');
+const fmt=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
+const once=(el,ev)=>new Promise(r=>el.addEventListener(ev,r,{once:true}));
+
+document.querySelectorAll('.chips').forEach(g=>g.addEventListener('click',e=>{
+  const b=e.target.closest('.chip');if(!b)return;
+  g.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  const k=g.dataset.k,v=b.dataset.v;S[k]=(k==='dur'||k==='sub'||k==='face')?+v:v;
+}));
+
+$('#pick').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{const f=e.target.files[0];if(f)load(URL.createObjectURL(f),f.name,false)};
+$('#loadUrl').onclick=()=>{
+  const u=$('#url').value.trim();$('#msg').textContent='';
+  if(!/^https?:\/\//i.test(u)){$('#msg').textContent='Masukkan link yang diawali https://';return}
+  if(/youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com/i.test(u)){
+    $('#msg').textContent='Link YouTube/TikTok/Instagram tidak bisa diambil langsung dari browser (diblokir platform). Unduh videonya dulu, lalu pakai "Pilih Video dari HP".';return}
+  load(u,u.split('/').pop().split('?')[0]||'video',true);
+};
+function load(url,name,remote){
+  src=url;clips=[];$('#clips').innerHTML='';$('#msg').textContent='';
+  if(remote)pv.crossOrigin='anonymous';else pv.removeAttribute('crossorigin');
+  pv.src=url;pv.classList.remove('hide');
+  pv.onloadedmetadata=()=>{D=pv.duration;$('#info').textContent=`✔ ${name} • ${fmt(D)} • ${pv.videoWidth}x${pv.videoHeight}`;$('#settings').classList.remove('hide')};
+  pv.onerror=()=>{$('#msg').textContent=remote?'Link tidak bisa dimuat (server memblokir akses / bukan file video langsung). Unduh lalu unggah dari HP.':'Video tidak bisa dibaca browser. Coba format MP4.';$('#settings').classList.add('hide')};
+}
+
+$('#make').onclick=()=>{
+  clips=[];
+  for(let t=0,n=1;t<D-1;t+=S.dur,n++){const e=Math.min(D,t+S.dur);if(e-t<3&&clips.length)break;clips.push({n,s:t,e,text:'',blob:null,p:0,state:'idle'})}
+  draw();$('#clips').scrollIntoView({behavior:'smooth'});
+};
+
+function draw(){
+  $('#clips').innerHTML=clips.map((c,i)=>`<div class="card"><h3>Reels #${c.n} <small>(${fmt(c.s)}–${fmt(c.e)} • ${Math.round(c.e-c.s)}d • ${S.ratio})</small></h3>
+  ${S.sub?`<textarea rows="2" placeholder="Teks subtitle klip ini (opsional, ditampilkan merata sepanjang klip)" oninput="clips[${i}].text=this.value">${c.text}</textarea>`:''}
+  <div class="bar ${c.state==='busy'?'':'hide'}"><i id="b${i}" style="width:${c.p}%"></i></div>
+  <div class="row"><button class="btn sm dark" onclick="pv.currentTime=${c.s};pv.play()">▶ Lihat</button>
+  ${c.blob?`<button class="btn sm" onclick="share(${i})">📲 Simpan ke Galeri / Bagikan</button><button class="btn sm dark" onclick="dl(${i})">⬇ Download</button>`
+  :`<button class="btn sm" ${busy?'disabled':''} onclick="render(${i})">${c.state==='busy'?'Memproses…':'⚙ Proses Klip'}</button>`}</div></div>`).join('');
+}
+
+async function render(i){
+  if(busy)return;const c=clips[i];busy=true;c.state='busy';c.p=0;draw();
+  try{
+    const v=document.createElement('video');v.src=src;v.playsInline=true;v.preload='auto';
+    if(pv.crossOrigin)v.crossOrigin='anonymous';
+    await once(v,'loadedmetadata');
+    const [rw,rh]=S.ratio.split(':').map(Number),short=720;
+    let W,H;if(rw<rh){W=short;H=Math.round(short*rh/rw)}else if(rw>rh){H=short;W=Math.round(short*rw/rh)}else{W=H=short}
+    W+=W%2;H+=H%2;
+    const cv=document.createElement('canvas');cv.width=W;cv.height=H;const ctx=cv.getContext('2d');
+    const tracks=[...cv.captureStream(30).getVideoTracks()];
+    let ac;try{ac=new AudioContext();const d=ac.createMediaStreamDestination();ac.createMediaElementSource(v).connect(d);await ac.resume();tracks.push(...d.stream.getAudioTracks())}catch(e){}
+    const mimes=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'];
+    const mt=mimes.find(m=>MediaRecorder.isTypeSupported(m))||'';
+    const rec=new MediaRecorder(new MediaStream(tracks),mt?{mimeType:mt,videoBitsPerSecond:5e6}:{});
+    const ch=[];rec.ondataavailable=e=>e.data.size&&ch.push(e.data);
+    const stopped=once(rec,'stop');
+    v.currentTime=c.s;await once(v,'seeked');
+    const fd=(S.face&&window.FaceDetector)?new FaceDetector({fastMode:true,maxDetectedFaces:1}):null;
+    let fx=.5,fy=S.face?.4:.5,last=0,det=false;
+    const words=c.text.trim().split(/\s+/).filter(Boolean),parts=[];
+    for(let k=0;k<words.length;k+=5)parts.push(words.slice(k,k+5).join(' '));
+    rec.start(250);v.play();
+    await new Promise(res=>{
+      const tick=setInterval(()=>{
+        const t=v.currentTime;
+        if(t>=c.e||v.ended){clearInterval(tick);v.pause();res();return}
+        const el=t-c.s;c.p=Math.min(99,Math.round(el/(c.e-c.s)*100));const bar=$('#b'+i);if(bar)bar.style.width=c.p+'%';
+        if(fd&&!det&&performance.now()-last>400){det=true;last=performance.now();
+          fd.detect(v).then(f=>{if(f[0]){const b=f[0].boundingBox;fx+=((b.x+b.width/2)/v.videoWidth-fx)*.5;fy+=((b.y+b.height/2)/v.videoHeight-fy)*.5}}).catch(()=>{}).finally(()=>det=false)}
+        const vw=v.videoWidth,vh=v.videoHeight,ta=W/H,sa=vw/vh;let sw,sh,sx,sy;
+        if(sa>ta){sh=vh;sw=vh*ta;sx=Math.max(0,Math.min(vw-sw,fx*vw-sw/2));sy=0}
+        else{sw=vw;sh=vw/ta;sx=0;sy=Math.max(0,Math.min(vh-sh,fy*vh-sh*.4))}
+        ctx.filter=FILTERS[S.style];ctx.drawImage(v,sx,sy,sw,sh,0,0,W,H);ctx.filter='none';
+        if(S.sub&&parts.length){
+          const txt=parts[Math.min(parts.length-1,Math.floor(el/(c.e-c.s)*parts.length))];
+          ctx.font=`800 ${Math.round(W*.06)}px system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+          ctx.lineJoin='round';ctx.lineWidth=Math.round(W*.014);ctx.strokeStyle='#000';ctx.fillStyle='#fff';
+          const y=S.ratio==='16:9'?H*.88:H*.78;ctx.strokeText(txt,W/2,y,W*.92);ctx.fillText(txt,W/2,y,W*.92)}
+      },33);
+    });
+    rec.stop();await stopped;if(ac)ac.close();
+    const blob=new Blob(ch,{type:rec.mimeType||'video/mp4'});
+    if(!blob.size)throw new Error('Hasil kosong');
+    c.blob=blob;c.name=`AUTO_REELS_${String(c.n).padStart(2,'0')}.${blob.type.includes('webm')?'webm':'mp4'}`;c.state='done';
+  }catch(e){c.state='idle';alert('Gagal memproses klip: '+e.message)}
+  busy=false;draw();
+}
+function dl(i){const c=clips[i],a=document.createElement('a');a.href=URL.createObjectURL(c.blob);a.download=c.name;document.body.appendChild(a);a.click();a.remove();
+  alert('Tersimpan di folder Download. Jika belum muncul di Galeri, pindahkan ke folder Movies lewat aplikasi File.')}
+async function share(i){const c=clips[i],f=new File([c.blob],c.name,{type:c.blob.type});
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:c.name});return}}
+  catch(e){if(e.name==='AbortError')return}
+  dl(i)}
+</script>
+</body>
+</html>
